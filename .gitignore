@@ -6,4 +6,5 @@ dist/
 *.pdf
 *.txt
 *.md
+!README.md
 *.cjs

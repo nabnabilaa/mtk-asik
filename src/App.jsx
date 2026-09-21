@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import { LanguageProvider, AutoTranslate, LanguageToggle, useLang } from './i18n';
+import { generate, hasGeminiKey } from './lib/gemini';
 import { BookOpen, Gamepad2, ArrowRight, CheckCircle2, XCircle, RotateCcw, Home, Play, Info, ArrowLeft, Star, Trophy, Sparkles, Bot, MessageCircle, X, Send, Loader2, Target, Lightbulb, PieChart, Timer } from 'lucide-react';
 
 const customStyles = `@keyframes bounce-in{0%{transform:scale(0.8);opacity:0}60%{transform:scale(1.05);opacity:1}100%{transform:scale(1)}}@keyframes float-smooth{0%,100%{transform:translateY(0px)}50%{transform:translateY(-8px)}}@keyframes bot-enter{0%{transform:translateY(50px) scale(0.5);opacity:0}100%{transform:translateY(0) scale(1);opacity:1}}@keyframes pop-up{0%{transform:scale(0) translateY(10px);opacity:0}100%{transform:scale(1) translateY(0);opacity:1}}@keyframes drive-right{0%{transform:translateX(-120%)}100%{transform:translateX(120%)}}@keyframes drive-left{0%{transform:translateX(120%)}100%{transform:translateX(-120%)}}@keyframes road-dash{0%{transform:translateX(0)}100%{transform:translateX(-48px)}}@keyframes spin-wheel{0%{transform:rotate(0deg)}100%{transform:rotate(360deg)}}@keyframes pulse-glow{0%,100%{box-shadow:0 0 5px rgba(251,146,60,0.3)}50%{box-shadow:0 0 20px rgba(251,146,60,0.6)}}.animate-pop{animation:bounce-in 0.5s cubic-bezier(0.175,0.885,0.32,1.275) forwards}.animate-float{animation:float-smooth 3s ease-in-out infinite}.animate-bot{animation:bot-enter 0.5s cubic-bezier(0.175,0.885,0.32,1.275) forwards}.animate-popup-fast{animation:pop-up 0.3s cubic-bezier(0.175,0.885,0.32,1.275) forwards}.animate-drive-right{animation:drive-right 4s linear infinite}.animate-drive-left{animation:drive-left 3.5s linear infinite}.animate-road-dash{animation:road-dash 0.8s linear infinite}.animate-spin-wheel{animation:spin-wheel 0.5s linear infinite}.animate-pulse-glow{animation:pulse-glow 2s ease-in-out infinite}.btn-3d{transition:all 0.1s ease}.btn-3d:active:not(:disabled){transform:translateY(6px);box-shadow:0 0px 0 0 transparent !important}.custom-scrollbar::-webkit-scrollbar{width:8px}.custom-scrollbar::-webkit-scrollbar-track{background:rgba(0,0,0,0.1);border-radius:10px}.custom-scrollbar::-webkit-scrollbar-thumb{background:rgba(255,255,255,0.3);border-radius:10px}.fraction{display:inline-flex;flex-direction:column;align-items:center;justify-content:center;vertical-align:middle;margin:0 0.3rem;font-weight:900;line-height:1}.fraction-line{border-top:2px solid currentColor;width:110%;margin:2px 0;border-radius:2px}.strike-diagonal{position:absolute;top:50%;left:-10%;right:-10%;height:3px;background-color:#ef4444;transform:rotate(-25deg);border-radius:2px;z-index:10}`;
@@ -4161,14 +4163,17 @@ function QuizEngineTO3({ data, title, setView }) {
 
 // --- FITUR CHATBOT GLOBAL ---
 function Chatbot() {
+  const { lang, t } = useLang();
   const [isOpen, setIsOpen] = useState(false);
-  const [messages, setMessages] = useState([{ role: 'model', text: 'Halo! Aku Ciko. Ada soal matematika yang susah? Ketik di sini ya!' }]);
+  const [messages, setMessages] = useState([{ role: 'model', text: t.chatGreeting, greeting: true }]);
   const [input, setInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const messagesEndRef = useRef(null);
 
   const scrollToBottom = () => messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   useEffect(() => { if (isOpen) scrollToBottom(); }, [messages, isOpen]);
+  // Sapaan awal ikut berganti bahasa
+  useEffect(() => { setMessages(prev => prev.map(m => m.greeting ? { ...m, text: t.chatGreeting } : m)); }, [lang]);
 
   const handleSend = async () => {
     if (!input.trim()) return;
@@ -4177,43 +4182,31 @@ function Chatbot() {
     setMessages(prev => [...prev, { role: 'user', text: userMsg }]);
     setIsLoading(true);
 
+    if (!hasGeminiKey) {
+      setMessages(prev => [...prev, { role: 'model', text: t.chatNoKey }]);
+      setIsLoading(false);
+      return;
+    }
+
     try {
-      const apiKey = "AIzaSyAx28wPifb8iLtMEiefFOmGNvu1tnN_N_g";
-      const systemInstruction = "Halo Ciko! Kamu adalah tutor matematika yang super ramah, sabar, dan penuh semangat untuk anak SD kelas 6. Tugasmu merespon pertanyaan dengan sangat menjabarkan konsepnya, namun menggunakan bahasa yang mudah dicerna anak-anak (gunakan emoji, berikan contoh cerita sehari-hari yang menyenangkan, atau analogi sederhana). Kamu harus menjabarkan secara perlahan dari dasar dan pastikan untuk selalu bertanya balik di akhir dengan riang agar interaktif dan memancing dedek untuk berpikir bersama! Selalu sapa dengan panggilan hangat \"Dedek\" dan berikan semangat.";
+      const systemInstruction = lang === 'en'
+        ? "You are Ciko, a super friendly, patient and enthusiastic math tutor for 6th-grade elementary students. Always reply in English. Explain concepts thoroughly but in kid-friendly language (use emoji, fun everyday stories, or simple analogies). Build up slowly from the basics, and always end with a cheerful question back to keep the child thinking along with you! Warmly call the child \"buddy\" and cheer them on. IMPORTANT: only help with math and school learning topics. If asked about programming/coding, writing code, homework unrelated to math, or anything else off-topic, politely refuse in one or two cheerful sentences and invite the child to ask a math question instead. Never write program code."
+        : "Halo Ciko! Kamu adalah tutor matematika yang super ramah, sabar, dan penuh semangat untuk anak SD kelas 6. Tugasmu merespon pertanyaan dengan sangat menjabarkan konsepnya, namun menggunakan bahasa yang mudah dicerna anak-anak (gunakan emoji, berikan contoh cerita sehari-hari yang menyenangkan, atau analogi sederhana). Kamu harus menjabarkan secara perlahan dari dasar dan pastikan untuk selalu bertanya balik di akhir dengan riang agar interaktif dan memancing dedek untuk berpikir bersama! Selalu sapa dengan panggilan hangat \"Dedek\" dan berikan semangat. Selalu jawab dalam Bahasa Indonesia. PENTING: kamu hanya membantu soal matematika dan pelajaran sekolah. Jika diminta membuat kode program/coding, atau ditanya hal lain di luar matematika, tolak dengan sopan dan ceria dalam satu-dua kalimat, lalu ajak Dedek bertanya soal matematika. Jangan pernah menulis kode program.";
       const payload = {
-        contents: [...messages, {role: 'user', text: userMsg}].map(m => ({ role: m.role, parts: [{ text: m.text }] })),
+        contents: [...messages, { role: 'user', text: userMsg }].map(m => ({ role: m.role, parts: [{ text: m.text }] })),
         systemInstruction: { parts: [{ text: systemInstruction }] }
       };
-
-      let responseData;
-      let retries = 0;
-      const delays = [1000, 2000, 4000];
-
-      while (retries < 3) {
-        try {
-          const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`, {
-            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
-          });
-          if (!res.ok) throw new Error('API Error');
-          responseData = await res.json();
-          break;
-        } catch (err) {
-          if (retries === 2) throw err;
-          await new Promise(r => setTimeout(r, delays[retries]));
-          retries++;
-        }
-      }
-      const botText = responseData?.candidates?.[0]?.content?.parts?.[0]?.text || "Maaf, Ciko sedang error. Coba lagi ya!";
+      const botText = await generate(payload).catch(() => t.chatError);
       setMessages(prev => [...prev, { role: 'model', text: botText }]);
     } catch (error) {
-      setMessages(prev => [...prev, { role: 'model', text: "Koneksi terputus. Pastikan internetmu lancar ya!" }]);
+      setMessages(prev => [...prev, { role: 'model', text: t.chatOffline }]);
     } finally {
       setIsLoading(false);
     }
   };
 
   return (
-    <>
+    <div data-no-translate>
       <button onClick={() => setIsOpen(true)} className={`fixed bottom-6 right-6 btn-3d bg-blue-500 text-white p-4 rounded-full shadow-[0_6px_0_0_#1d4ed8] hover:bg-blue-400 z-50 flex items-center justify-center ${isOpen ? 'hidden' : 'flex'} animate-bounce`}>
         <MessageCircle className="w-8 h-8" />
       </button>
@@ -4221,7 +4214,7 @@ function Chatbot() {
       {isOpen && (
         <div className="fixed bottom-6 right-6 w-[90vw] sm:w-96 bg-white rounded-3xl shadow-2xl z-50 flex flex-col border-4 border-blue-200 overflow-hidden animate-pop" style={{ height: '500px', maxHeight: '80vh' }}>
           <div className="bg-gradient-to-r from-blue-600 to-indigo-600 p-4 text-white flex justify-between items-center shadow-md z-10">
-            <div className="flex items-center gap-2"><div className="bg-white/20 p-1 rounded-full"><span className="text-xl">🤖</span></div><h3 className="font-black text-lg">Tanya Ciko</h3></div>
+            <div className="flex items-center gap-2"><div className="bg-white/20 p-1 rounded-full"><span className="text-xl">🤖</span></div><h3 className="font-black text-lg">{t.chatTitle}</h3></div>
             <button onClick={() => setIsOpen(false)} className="hover:bg-white/20 p-1 rounded-full transition-colors"><X className="w-6 h-6" /></button>
           </div>
           <div className="flex-1 overflow-y-auto p-4 space-y-4 bg-slate-50">
@@ -4242,16 +4235,16 @@ function Chatbot() {
                 </div>
               </div>
             ))}
-            {isLoading && <div className="flex justify-start"><div className="bg-indigo-50 border-2 border-indigo-100 p-4 rounded-2xl rounded-bl-sm flex items-center gap-3 shadow-sm text-indigo-500 text-sm font-bold"><Loader2 className="w-5 h-5 animate-spin" /> Sedang meracik jawaban ajaib...</div></div>}
+            {isLoading && <div className="flex justify-start"><div className="bg-indigo-50 border-2 border-indigo-100 p-4 rounded-2xl rounded-bl-sm flex items-center gap-3 shadow-sm text-indigo-500 text-sm font-bold"><Loader2 className="w-5 h-5 animate-spin" /> {t.chatLoading}</div></div>}
             <div ref={messagesEndRef} />
           </div>
           <div className="p-3 bg-white border-t-2 border-slate-100 flex gap-2">
-            <input type="text" value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && handleSend()} placeholder="Ketik pertanyaanmu..." className="flex-1 border-2 border-slate-200 rounded-xl px-3 py-2 focus:outline-none focus:border-blue-500 text-sm text-slate-700" disabled={isLoading} />
+            <input type="text" value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && handleSend()} placeholder={t.chatPlaceholder} className="flex-1 border-2 border-slate-200 rounded-xl px-3 py-2 focus:outline-none focus:border-blue-500 text-sm text-slate-700" disabled={isLoading} />
             <button onClick={handleSend} disabled={isLoading || !input.trim()} className="bg-emerald-500 hover:bg-emerald-400 text-white p-2 rounded-xl disabled:opacity-50"><Send className="w-5 h-5" /></button>
           </div>
         </div>
       )}
-    </>
+    </div>
   );
 }
 
@@ -4259,13 +4252,15 @@ function Chatbot() {
 export default function App() {
   const [view, setView] = useState('learning');
   return (
-    <div className="min-h-screen bg-slate-50 font-sans text-slate-800 px-2 py-2 sm:px-4 sm:py-3">
+    <LanguageProvider>
+    <AutoTranslate className="min-h-screen bg-slate-50 font-sans text-slate-800 px-2 py-2 sm:px-4 sm:py-3">
       <style>{customStyles}</style>
       <div className="max-w-4xl mx-auto mb-2 sm:mb-3 flex items-center justify-between bg-white px-3 py-2 rounded-2xl shadow-sm border border-slate-100">
         <div className="flex items-center gap-2">
           <div className="bg-blue-500 w-8 h-8 rounded-lg flex items-center justify-center text-white font-black text-lg shadow-md shadow-blue-200"><BookOpen className="w-4 h-4" /></div>
-          <h1 className="font-black text-lg text-slate-700 tracking-tight">Akademi<span className="text-blue-500">Math</span></h1>
+          <h1 data-no-translate className="font-black text-lg text-slate-700 tracking-tight">Akademi<span className="text-blue-500">Math</span></h1>
         </div>
+        <LanguageToggle />
       </div>
       <div className="max-w-4xl mx-auto">
         {view === 'learning' && <LearningView setView={setView} />}
@@ -4274,7 +4269,8 @@ export default function App() {
         {view === 'quiz_pengembangan' && <QuizEngine data={quizPengembanganData} title="Pengembangan" setView={setView} />}
       </div>
       <Chatbot />
-    </div>
+    </AutoTranslate>
+    </LanguageProvider>
   );
 }
 function Bab1Detailed() {
